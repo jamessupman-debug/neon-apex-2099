@@ -385,6 +385,46 @@
     letter-spacing: 0.06em;
   }
 
+  /* Online Multiplayer Room Panel */
+  .mp-card { border-color: rgba(52, 211, 153, 0.28); }
+  .mp-row { display: flex; gap: 6px; align-items: center; }
+  .mp-input {
+    flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(8, 12, 20, 0.78); color: #f8fafc;
+    font-size: 13px; font-weight: 600; outline: none;
+    user-select: text; -webkit-user-select: text;
+  }
+  .mp-input:focus { border-color: rgba(52, 211, 153, 0.75); }
+  .mp-input::placeholder { color: rgba(180, 194, 212, 0.55); font-weight: 500; }
+  .btn-mp-primary {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    border-color: rgba(110, 231, 183, 0.5); color: #ffffff;
+  }
+  .btn-mp-primary:hover { filter: brightness(1.08); border-color: #6ee7b7; }
+  .mp-status { font-size: 11px; color: #94a3b8; display: flex; align-items: center; gap: 6px; }
+  .mp-status.online { color: #6ee7b7; }
+  .mp-status.error { color: #fca5a5; }
+  .mp-roster { display: flex; flex-wrap: wrap; gap: 5px; }
+  .mp-chip {
+    padding: 4px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 600;
+    background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.34);
+    color: #e2fbe8;
+  }
+  .mp-chip.me { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.35); color: #ffffff; }
+  .mp-link-box {
+    padding: 6px 9px; border-radius: 7px; background: rgba(6, 24, 18, 0.65);
+    border: 1px solid rgba(52, 211, 153, 0.28); font-size: 11px; color: #a7f3d0;
+    word-break: break-all; user-select: text; -webkit-user-select: text;
+  }
+  #hudMpBadge {
+    display: none; align-items: center; gap: 6px; cursor: pointer; pointer-events: auto;
+    padding: 4px 10px; border-radius: 7px; font-size: 11px; font-weight: 700;
+    background: rgba(6, 30, 22, 0.72); border: 1px solid rgba(52, 211, 153, 0.48);
+    color: #a7f3d0; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    width: fit-content;
+  }
+
   @media (max-width: 900px) {
     #menuOverlay {
       height: 100dvh;
@@ -438,8 +478,39 @@
   </div>
 
   <div class="menu-body">
-    <!-- Left Column: Game Modes & Environment -->
+    <!-- Left Column: Online Multiplayer Room, Game Modes & Environment -->
     <div class="menu-col">
+      <div class="cyber-panel panel-section mp-card" id="mpPanel">
+        <div class="sec-title">
+          <span>🌐 好友联机 // ONLINE ROOM</span>
+          <button class="btn-cyber" id="btnMpRelay" style="padding:3px 7px;font-size:10px;">主节点</button>
+        </div>
+        <div class="mp-status" id="mpStatusText">未联机 · 建房生成链接即可邀好友同屏飙车</div>
+
+        <!-- Offline Controls: Create or Join Room -->
+        <div id="mpOfflineBox" style="display:flex;flex-direction:column;gap:6px;">
+          <div class="mp-row">
+            <input class="mp-input" id="mpNameInput" maxlength="12" placeholder="你的车手昵称">
+            <input class="mp-input mono" id="mpRoomInput" maxlength="10" placeholder="输入房间号" style="max-width:118px;text-transform:uppercase;">
+          </div>
+          <div class="mp-row">
+            <button class="btn-cyber btn-mp-primary" id="btnMpCreate" style="flex:1.25;">✨ 创建联机房间</button>
+            <button class="btn-cyber" id="btnMpJoin" style="flex:0.85;">加入房间</button>
+          </div>
+        </div>
+
+        <!-- Active Room Controls: Share Invite Link, Live Roster & Sync Start -->
+        <div id="mpOnlineBox" style="display:none;flex-direction:column;gap:6px;">
+          <div class="mp-link-box mono" id="mpInviteUrl"></div>
+          <div class="mp-roster" id="mpRoster"></div>
+          <div class="mp-row">
+            <button class="btn-cyber btn-mp-primary" id="btnMpCopy" style="flex:1.2;">📋 复制邀请链接</button>
+            <button class="btn-cyber" id="btnMpSyncStart" style="flex:1;border-color:rgba(230,42,57,0.75);background:rgba(230,42,57,0.22);color:#fff;">🏁 全员发车</button>
+            <button class="btn-cyber" id="btnMpLeave" style="padding:8px 10px;">退出</button>
+          </div>
+        </div>
+      </div>
+
       <div class="cyber-panel panel-section">
         <div class="sec-title"><span>赛事模式 // GAME MODE</span><strong>4 MODES</strong></div>
         <div class="mode-grid" id="modeGrid">
@@ -573,6 +644,7 @@
         </div>
       </div>
       <div class="district-tag mono" id="hudDistrict">SECTOR 01 // 霓虹核心区</div>
+      <div class="mono" id="hudMpBadge" title="点击复制联机邀请链接">🟢 房间 · 1人</div>
     </div>
 
     <div class="hud-top-center">
@@ -6507,6 +6579,384 @@ function createAudioEngine() {
 }
 
 /* ============================================================================
+   8B. REAL-TIME ONLINE MULTIPLAYER ENGINE (PURE-JS MQTT 3.1.1 OVER WSS)
+   ============================================================================ */
+
+function createMultiplayerEngine(onPeerChange, onEvent) {
+  const RELAYS = [
+    { name: '主节点 · EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+    { name: '备用节点 · HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' }
+  ];
+  const textEnc = new TextEncoder();
+  const textDec = new TextDecoder();
+  const params = new URLSearchParams(window.location.search || '');
+  const customWsUrl = params.get('ws') || '';
+
+  const myId = 'p' + Math.random().toString(36).slice(2, 8);
+  let nickname = '车手-' + myId.slice(1, 5).toUpperCase();
+  let roomCode = '';
+  let relayIdx = clamp(Number(params.get('srv') || 0) || 0, 0, RELAYS.length - 1);
+  let ws = null;
+  let bc = null;
+  let status = 'offline'; // 'offline' | 'connecting' | 'online' | 'error'
+  let statusMsg = '未联机 (单人模式)';
+  let pktId = 1;
+  let rxBuf = new Uint8Array(0);
+  let pingTimer = null;
+  let reconnTimer = null;
+  let lastPubMs = 0;
+  let manualClose = false;
+  const peers = new Map(); // peerId -> latest telemetry + meta
+
+  function genRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s = '';
+    for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+
+  function sanitizeRoom(raw) {
+    return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  }
+
+  function encodeVarLen(n) {
+    const out = [];
+    do {
+      let d = n % 128;
+      n = Math.floor(n / 128);
+      if (n > 0) d |= 0x80;
+      out.push(d);
+    } while (n > 0);
+    return out;
+  }
+
+  function encodeStr(str) {
+    const b = textEnc.encode(str);
+    const out = new Uint8Array(2 + b.length);
+    out[0] = (b.length >> 8) & 0xff;
+    out[1] = b.length & 0xff;
+    out.set(b, 2);
+    return out;
+  }
+
+  function concatU8(parts) {
+    let total = 0;
+    for (const p of parts) total += p.length;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  }
+
+  function sendPacket(fixedByte, bodyParts) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const body = concatU8(bodyParts);
+    const hdr = new Uint8Array([fixedByte, ...encodeVarLen(body.length)]);
+    ws.send(concatU8([hdr, body]));
+  }
+
+  function sendConnect(clientId) {
+    const varHdr = new Uint8Array([0x00, 0x04, 77, 81, 84, 84, 0x04, 0x02, 0x00, 0x1E]);
+    sendPacket(0x10, [varHdr, encodeStr(clientId)]);
+  }
+
+  function sendSubscribe(topicFilter) {
+    pktId = (pktId % 65000) + 1;
+    const idBuf = new Uint8Array([(pktId >> 8) & 0xff, pktId & 0xff]);
+    sendPacket(0x82, [idBuf, encodeStr(topicFilter), new Uint8Array([0x00])]);
+  }
+
+  function publishRaw(subTopic, payloadObj) {
+    if (!roomCode) return;
+    const topic = `na2099/v2/r/${roomCode}/${subTopic}`;
+    if (bc) {
+      try { bc.postMessage({ topic, payload: payloadObj }); } catch (_) {}
+    }
+    if (ws && ws.readyState === WebSocket.OPEN && status === 'online') {
+      const payloadBytes = textEnc.encode(JSON.stringify(payloadObj));
+      sendPacket(0x30, [encodeStr(topic), payloadBytes]);
+    }
+  }
+
+  function handleIncoming(topic, obj) {
+    if (!obj || typeof obj !== 'object' || obj.id === myId) return;
+    const parts = topic.split('/');
+    const kind = parts[4]; // 's' (state) or 'e' (event)
+    if (kind === 's' && obj.id) {
+      const existed = peers.has(obj.id);
+      const prev = peers.get(obj.id) || {};
+      peers.set(obj.id, {
+        ...prev,
+        id: obj.id,
+        name: String(obj.n || 'RACER').slice(0, 14),
+        carIdx: clamp(Number(obj.c) || 0, 0, CARS.length - 1),
+        paintIdx: clamp(Number(obj.p) || 0, 0, PAINT_SWATCHES.length - 1),
+        neonIdx: clamp(Number(obj.ne) || 0, 0, NEON_SWATCHES.length - 1),
+        s: Number(obj.s) || 0,
+        d: Number(obj.d) || 0,
+        speed: Number(obj.v) || 0,
+        visualYaw: Number(obj.y) || 0,
+        driftAngle: Number(obj.dr) || 0,
+        braking: Number(obj.br) || 0,
+        nitroFx: Number(obj.ni) || 0,
+        backfire: Number(obj.bf) || 0,
+        lap: Number(obj.lp) || 1,
+        totalS: Number(obj.ts) || 0,
+        damage: Number(obj.dm) || 0,
+        screen: obj.sc || 'menu',
+        mode: obj.md || 'race',
+        weatherIdx: clamp(Number(obj.w) || 0, 0, WEATHERS.length - 1),
+        lastSeenMs: performance.now()
+      });
+      if (!existed || prev.screen !== obj.sc || prev.carIdx !== obj.c || prev.name !== obj.n) {
+        onPeerChange();
+      }
+    } else if (kind === 'e') {
+      if (obj.type === 'leave' && obj.id) {
+        if (peers.delete(obj.id)) onPeerChange();
+      } else {
+        onEvent(obj);
+      }
+    }
+  }
+
+  function feedBytes(ab) {
+    const incoming = new Uint8Array(ab);
+    rxBuf = concatU8([rxBuf, incoming]);
+    while (rxBuf.length >= 2) {
+      let mult = 1, remLen = 0, pos = 1, completeVar = false;
+      while (pos < rxBuf.length && pos <= 4) {
+        const b = rxBuf[pos++];
+        remLen += (b & 0x7f) * mult;
+        mult *= 128;
+        if ((b & 0x80) === 0) { completeVar = true; break; }
+      }
+      if (!completeVar || rxBuf.length < pos + remLen) break;
+      const pkt = rxBuf.subarray(0, pos + remLen);
+      rxBuf = rxBuf.slice(pos + remLen);
+
+      const pktType = pkt[0] >> 4;
+      const flags = pkt[0] & 0x0f;
+      if (pktType === 2 && remLen >= 2) {
+        if (pkt[pos + 1] === 0) {
+          status = 'online';
+          statusMsg = `已联机 · 房间 ${roomCode}`;
+          sendSubscribe(`na2099/v2/r/${roomCode}/#`);
+          onPeerChange();
+          lastPubMs = 0; // Immediately broadcast presence!
+        } else {
+          status = 'error';
+          statusMsg = '联机节点拒绝连接，请切换备用节点';
+          onPeerChange();
+        }
+      } else if (pktType === 3) {
+        const qos = (flags >> 1) & 3;
+        let p = pos;
+        if (p + 2 > pkt.length) continue;
+        const tLen = (pkt[p] << 8) | pkt[p + 1];
+        p += 2;
+        if (p + tLen > pkt.length) continue;
+        const topic = textDec.decode(pkt.subarray(p, p + tLen));
+        p += tLen;
+        if (qos > 0) p += 2;
+        if (p <= pkt.length) {
+          try {
+            const obj = JSON.parse(textDec.decode(pkt.subarray(p)));
+            handleIncoming(topic, obj);
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  function clearTimers() {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    if (reconnTimer) { clearTimeout(reconnTimer); reconnTimer = null; }
+  }
+
+  function disconnect() {
+    manualClose = true;
+    clearTimers();
+    if (roomCode && status === 'online') {
+      try { publishRaw('e', { id: myId, type: 'leave' }); } catch (_) {}
+    }
+    if (ws) {
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send(new Uint8Array([0xE0, 0x00]));
+        ws.close();
+      } catch (_) {}
+      ws = null;
+    }
+    if (bc) { try { bc.close(); } catch (_) {} bc = null; }
+    peers.clear();
+    roomCode = '';
+    status = 'offline';
+    statusMsg = '未联机 (单人模式)';
+    try {
+      if (window.location.protocol.startsWith('http')) {
+        const u = new URL(window.location.href);
+        u.searchParams.delete('room');
+        u.searchParams.delete('srv');
+        window.history.replaceState({}, '', u.toString());
+      }
+    } catch (_) {}
+    onPeerChange();
+  }
+
+  function connectSocket() {
+    clearTimers();
+    if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+    rxBuf = new Uint8Array(0);
+    status = 'connecting';
+    const targetUrl = customWsUrl || RELAYS[relayIdx].url;
+    statusMsg = `正在连接 ${customWsUrl ? '本地测试节点' : RELAYS[relayIdx].name}...`;
+    onPeerChange();
+
+    try {
+      ws = new WebSocket(targetUrl, ['mqtt']);
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => {
+        const cid = 'na2_' + myId + '_' + Math.random().toString(36).slice(2, 6);
+        sendConnect(cid);
+        pingTimer = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(new Uint8Array([0xC0, 0x00]));
+          }
+        }, 16000);
+      };
+      ws.onmessage = ev => {
+        if (ev.data instanceof ArrayBuffer) feedBytes(ev.data);
+      };
+      ws.onerror = () => {
+        if (!manualClose && status !== 'online') {
+          status = 'error';
+          statusMsg = '连接失败，点击切换备用节点重试';
+          onPeerChange();
+        }
+      };
+      ws.onclose = () => {
+        clearTimers();
+        if (!manualClose && roomCode) {
+          status = 'connecting';
+          statusMsg = '连接断开，正在重连...';
+          onPeerChange();
+          reconnTimer = setTimeout(() => { if (!manualClose && roomCode) connectSocket(); }, 2600);
+        }
+      };
+    } catch (_) {
+      status = 'error';
+      statusMsg = '浏览器无法建立 WebSocket 连接';
+      onPeerChange();
+    }
+  }
+
+  function joinRoom(codeRaw, srvOverride) {
+    const clean = sanitizeRoom(codeRaw) || genRoomCode();
+    if (typeof srvOverride === 'number' && srvOverride >= 0 && srvOverride < RELAYS.length) {
+      relayIdx = srvOverride;
+    }
+    if (roomCode && roomCode !== clean) disconnect();
+    manualClose = false;
+    roomCode = clean;
+    peers.clear();
+    if (bc) { try { bc.close(); } catch (_) {} bc = null; }
+    if (typeof BroadcastChannel === 'function') {
+      try {
+        bc = new BroadcastChannel('na2099_v2_' + roomCode);
+        bc.onmessage = ev => {
+          if (ev.data && ev.data.topic) handleIncoming(ev.data.topic, ev.data.payload);
+        };
+      } catch (_) {}
+    }
+    try {
+      if (window.location.protocol.startsWith('http')) {
+        const u = new URL(window.location.href);
+        u.searchParams.set('room', roomCode);
+        if (relayIdx > 0) u.searchParams.set('srv', String(relayIdx));
+        else u.searchParams.delete('srv');
+        window.history.replaceState({}, '', u.toString());
+      }
+    } catch (_) {}
+    connectSocket();
+    return roomCode;
+  }
+
+  function switchRelay() {
+    relayIdx = (relayIdx + 1) % RELAYS.length;
+    if (roomCode) joinRoom(roomCode, relayIdx);
+    else onPeerChange();
+  }
+
+  function getShareUrl() {
+    const code = roomCode || genRoomCode();
+    const base = window.location.protocol.startsWith('http')
+      ? (window.location.origin + window.location.pathname)
+      : 'https://jamessupman-debug.github.io/neon-apex-2099/';
+    return `${base}?room=${code}${relayIdx > 0 ? '&srv=' + relayIdx : ''}`;
+  }
+
+  function tickPublish(nowMs, snapshot, force = false) {
+    if (!roomCode) return;
+    // Prune timed-out peers (> 5.5s silent)
+    let pruned = false;
+    for (const [pid, pr] of peers) {
+      if (nowMs - pr.lastSeenMs > 5500) { peers.delete(pid); pruned = true; }
+    }
+    if (pruned) onPeerChange();
+
+    const interval = snapshot.sc === 'race' || snapshot.sc === 'countdown' ? 80 : 800;
+    if (force || (nowMs - lastPubMs >= interval)) {
+      lastPubMs = nowMs;
+      publishRaw('s/' + myId, {
+        id: myId, n: nickname,
+        c: snapshot.carIdx, p: snapshot.paintIdx, ne: snapshot.neonIdx,
+        s: +snapshot.s.toFixed(2), d: +snapshot.d.toFixed(2),
+        v: +snapshot.speed.toFixed(2), y: +snapshot.visualYaw.toFixed(3),
+        dr: +snapshot.driftAngle.toFixed(3), br: snapshot.braking ? 1 : 0,
+        ni: +snapshot.nitroFx.toFixed(2), bf: +snapshot.backfire.toFixed(2),
+        lp: snapshot.lap, ts: Math.round(snapshot.totalS),
+        dm: +snapshot.damage.toFixed(2),
+        sc: snapshot.sc, md: snapshot.mode, w: snapshot.weatherIdx
+      });
+    }
+  }
+
+  function broadcastStart(mode, weatherIdx) {
+    if (!roomCode) return [];
+    const order = [myId, ...Array.from(peers.keys())].sort();
+    publishRaw('e', {
+      id: myId, type: 'start', from: nickname,
+      mode, weatherIdx, order, t: Date.now()
+    });
+    return order;
+  }
+
+  function setNickname(n) {
+    const clean = String(n || '').trim().slice(0, 14);
+    if (clean) nickname = clean;
+  }
+
+  window.addEventListener('beforeunload', () => {
+    if (roomCode && status === 'online') {
+      try { publishRaw('e', { id: myId, type: 'leave' }); } catch (_) {}
+    }
+  });
+
+  return {
+    myId, RELAYS,
+    genRoomCode, joinRoom, disconnect, switchRelay,
+    getShareUrl, tickPublish, broadcastStart, setNickname,
+    getNickname: () => nickname,
+    getRoomCode: () => roomCode,
+    getRelayIdx: () => relayIdx,
+    getStatus: () => status,
+    getStatusMsg: () => statusMsg,
+    isOnline: () => status === 'online' || (!!bc && !!roomCode),
+    peers
+  };
+}
+
+/* ============================================================================
    9. MAIN APPLICATION, INPUT, AI, 4 GAME MODES, WINDSHIELD AR & 60/120FPS LOOP
    ============================================================================ */
 
@@ -6522,8 +6972,8 @@ if (!gl) {
   throw new Error('WebGL2 unavailable');
 }
 
-// Persistent Save Data (Credits + Upgrades)
-const save = { credits: 12500, upgEngine: 0, upgNitro: 0, upgAero: 0, bestLaps: {} };
+// Persistent Save Data (Credits + Upgrades + Online Nickname)
+const save = { credits: 12500, upgEngine: 0, upgNitro: 0, upgAero: 0, bestLaps: {}, mpName: '' };
 try {
   const raw = localStorage.getItem('neon_apex_2099_v1');
   if (raw) Object.assign(save, JSON.parse(raw));
@@ -6600,7 +7050,111 @@ let player = createVehicleState({ isPlayer: true });
 let rivals = [];
 let traffic = [];
 let police = [];
+let remotePlayers = [];
+const remoteMap = new Map();
 let allVehicles = [player];
+
+function rebuildAllVehicles() {
+  allVehicles = [player, ...remotePlayers, ...rivals, ...police, ...traffic];
+}
+
+function syncRemoteVehicles() {
+  if (!mp) return;
+  const activeIds = new Set();
+  for (const [pid, pr] of mp.peers) {
+    // Render peers on track whenever they are racing/counting down (or if we are in race & they joined)
+    if (pr.screen !== 'race' && pr.screen !== 'countdown') continue;
+    activeIds.add(pid);
+    let rv = remoteMap.get(pid);
+    const cSpec = CARS[pr.carIdx] || CARS[0];
+    const pSw = PAINT_SWATCHES[pr.paintIdx] || PAINT_SWATCHES[0];
+    const nSw = NEON_SWATCHES[pr.neonIdx] || NEON_SWATCHES[0];
+    const paintRgb = Array.isArray(pSw.rgb) ? pSw.rgb : [0.66, 0.69, 0.74];
+    const neonRgb = Array.isArray(nSw.rgb) ? nSw.rgb : [1.0, 0.45, 0.08];
+    const metalVal = typeof pSw.metal === 'number' ? pSw.metal : 0.85;
+    const roughVal = typeof pSw.rough === 'number' ? pSw.rough : 0.14;
+    if (!rv) {
+      rv = createVehicleState({
+        isRival: true, name: pr.name, bodyStyle: cSpec.bodyStyle,
+        paint: paintRgb, neon: neonRgb, metal: metalVal, rough: roughVal,
+        s: pr.s, d: pr.d, speed: pr.speed
+      });
+      rv.isRemote = true;
+      rv.peerId = pid;
+      rv.totalS = pr.totalS || pr.s;
+      rv.lap = pr.lap || 1;
+      syncVehiclePose(rv, track, tmpFrame);
+      remoteMap.set(pid, rv);
+    } else {
+      rv.name = pr.name;
+      rv.bodyStyle = cSpec.bodyStyle;
+      rv.paint = paintRgb;
+      rv.neon = neonRgb;
+      rv.metal = metalVal;
+      rv.rough = roughVal;
+    }
+  }
+  for (const pid of Array.from(remoteMap.keys())) {
+    if (!activeIds.has(pid)) remoteMap.delete(pid);
+  }
+  remotePlayers = Array.from(remoteMap.values());
+  rebuildAllVehicles();
+}
+
+function stepRemoteVehicles(dt) {
+  if (!mp || !mp.getRoomCode()) return;
+  syncRemoteVehicles();
+  const nowMs = performance.now();
+  const k = 1.0 - Math.exp(-dt * 12.5);
+  for (const rv of remotePlayers) {
+    const pr = mp.peers.get(rv.peerId);
+    if (!pr) continue;
+    const age = clamp((nowMs - pr.lastSeenMs) * 0.001, 0, 0.35);
+    const predS = ((pr.s + pr.speed * age) % track.totalLen + track.totalLen) % track.totalLen;
+    let ds = predS - rv.s;
+    if (ds > track.totalLen * 0.5) ds -= track.totalLen;
+    if (ds < -track.totalLen * 0.5) ds += track.totalLen;
+    if (Math.abs(ds) > 75) {
+      rv.s = predS;
+      rv.d = pr.d;
+    } else {
+      rv.s = ((rv.s + ds * k) % track.totalLen + track.totalLen) % track.totalLen;
+      rv.d = lerp(rv.d, pr.d, k);
+    }
+    rv.speed = lerp(rv.speed, pr.speed, k);
+    rv.visualYaw = lerp(rv.visualYaw, pr.visualYaw, k);
+    rv.driftAngle = lerp(rv.driftAngle, pr.driftAngle, k);
+    rv.braking = lerp(rv.braking, pr.braking, clamp(dt * 16, 0, 1));
+    rv.nitroFx = lerp(rv.nitroFx, pr.nitroFx, clamp(dt * 12, 0, 1));
+    rv.backfire = Math.max(rv.backfire * Math.max(0, 1 - dt * 5), pr.backfire);
+    rv.damage = pr.damage;
+    rv.lap = pr.lap;
+    rv.totalS = Math.max(rv.totalS, pr.totalS);
+    rv.wheelSpin += rv.speed * dt * 2.75;
+    if (rv.crashCd > 0) rv.crashCd -= dt;
+    syncVehiclePose(rv, track, tmpFrame);
+  }
+}
+
+function handleMpPeerChange() {
+  syncRemoteVehicles();
+  if (typeof refreshMpUI === 'function') refreshMpUI();
+}
+
+function handleMpEvent(ev) {
+  if (!ev) return;
+  if (ev.type === 'start') {
+    if (ev.mode && ['race', 'pursuit', 'drift', 'freeroam'].includes(ev.mode)) app.mode = ev.mode;
+    if (typeof ev.weatherIdx === 'number') app.weatherIdx = clamp(ev.weatherIdx, 0, WEATHERS.length - 1);
+    const slot = Array.isArray(ev.order) ? ev.order.indexOf(mp.myId) : -1;
+    refreshMenuUI();
+    startSession({ syncedSlot: slot >= 0 ? slot : 0, fromRemote: true });
+    showCallout(`🌐 ${ev.from || '房主'} 发起联机发车`, `房间 ${mp.getRoomCode()} · 同步起跑!`, '#34d399');
+  }
+}
+
+const mp = createMultiplayerEngine(handleMpPeerChange, handleMpEvent);
+if (save.mpName) mp.setNickname(save.mpName);
 
 // Particle Pool (Rain streaks + Tire smoke + Sparks + Flying AV lights + EMP Ring)
 const particles = [];
@@ -6622,6 +7176,7 @@ const touchState = { left: false, right: false, gas: false, brake: false, drift:
 let prevSkillKey = false, prevGearUp = false, prevGearDn = false;
 
 window.addEventListener('keydown', e => {
+  if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
   audio.init();
   const code = e.code;
   keys[code] = true;
@@ -6727,9 +7282,22 @@ function getEffectiveStats() {
   };
 }
 
-function setupWorldEntities(isMenu) {
+function setupWorldEntities(isMenu, gridSlot = -1) {
   applyPlayerAppearance();
-  player.s = 12; player.totalS = 12; player.d = 0;
+  syncRemoteVehicles();
+  if (!isMenu && gridSlot >= 0) {
+    player.s = 12 + gridSlot * 9;
+    player.totalS = player.s;
+    player.d = (gridSlot % 2 === 0 ? -2.8 : 2.8);
+  } else if (!isMenu && remotePlayers.length > 0) {
+    // Late drop-in: spawn right behind an active online friend so you immediately see each other on track!
+    const lead = remotePlayers[0];
+    player.s = ((lead.s - 18) % track.totalLen + track.totalLen) % track.totalLen;
+    player.totalS = Math.max(12, lead.totalS - 18);
+    player.d = clamp(-lead.d * 0.4, -3.5, 3.5);
+  } else {
+    player.s = 12; player.totalS = 12; player.d = 0;
+  }
   player.speed = isMenu ? 34 : 0;
   player.latVel = 0; player.driftAngle = 0; player.visualYaw = 0;
   player.gear = 1; player.rpm = 1350; player.nitro = 100; player.skillCharge = 100;
@@ -6740,13 +7308,15 @@ function setupWorldEntities(isMenu) {
   app.hitStopTimer = 0;
   syncVehiclePose(player, track, tmpFrame);
 
-  // AI Rivals (in Grand Prix Race Mode)
+  // AI Rivals (in Grand Prix Race Mode; trim slightly when friends are online so real players shine!)
   rivals = [];
   if (!isMenu && app.mode === 'race') {
-    RIVAL_ROSTER.forEach((r, idx) => {
+    const aiLimit = mp.getRoomCode() ? Math.max(2, 5 - mp.peers.size) : RIVAL_ROSTER.length;
+    const baseS = mp.getRoomCode() ? 42 : 22;
+    RIVAL_ROSTER.slice(0, aiLimit).forEach((r, idx) => {
       const rv = createVehicleState({
         isRival: true, name: r.name, bodyStyle: r.style, paint: r.paint, neon: r.neon,
-        s: 22 + idx * 10, d: (idx % 2 === 0 ? -3.0 : 3.0), pace: r.pace
+        s: baseS + idx * 10, d: (idx % 2 === 0 ? -3.0 : 3.0), pace: r.pace
       });
       syncVehiclePose(rv, track, tmpFrame);
       rivals.push(rv);
@@ -6786,7 +7356,7 @@ function setupWorldEntities(isMenu) {
     traffic.push(tc);
   }
 
-  allVehicles = [player, ...rivals, ...police, ...traffic];
+  rebuildAllVehicles();
 }
 
 function spawnParticle(x, y, z, vx, vy, vz, size, type, r, g, b, a, life, groundY) {
@@ -7892,25 +8462,33 @@ function render2DHud(dt, activeCamId) {
     hudCtx.restore();
   }
 
-  // 3. CLEAN MOTORSPORT FLOATING RIVAL TAGS (Forza-style minimalist pills)
+  // 3. CLEAN MOTORSPORT FLOATING RIVAL & ONLINE PLAYER TAGS (Forza-style minimalist pills)
   hudCtx.save();
   hudCtx.font = `600 ${Math.round(10.5 * dpr)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
   hudCtx.textAlign = 'center';
-  for (const v of [...rivals, ...police]) {
+  for (const v of [...remotePlayers, ...rivals, ...police]) {
     const dist = Math.hypot(v.wx - player.wx, v.wz - player.wz);
-    if (dist > 165 || dist < 4) continue;
+    const maxVis = v.isRemote ? 480 : 165;
+    if (dist > maxVis || dist < 3) continue;
     if (M4.project(vp, v.wx, v.wy + 2.25, v.wz, projTmp) && projTmp[0] > 0.04 && projTmp[0] < 0.96 && projTmp[1] > 0.06 && projTmp[1] < 0.90) {
       const sx = projTmp[0] * w, sy = projTmp[1] * h;
-      const col = v.isPolice ? '#ff4558' : (v.stunTimer > 0 ? '#ffaa33' : '#f4f7fb');
-      const label = v.stunTimer > 0 ? `${v.name} · SPIN` : `${v.name}  ${Math.round(dist)}m`;
-      const tw = Math.max(72 * dpr, hudCtx.measureText(label).width + 16 * dpr);
-      hudCtx.fillStyle = 'rgba(12, 15, 20, 0.58)';
+      const col = v.isRemote ? '#6ee7b7' : (v.isPolice ? '#ff4558' : (v.stunTimer > 0 ? '#ffaa33' : '#f4f7fb'));
+      const label = v.isRemote
+        ? `● ${v.name}  ${Math.round(dist)}m`
+        : (v.stunTimer > 0 ? `${v.name} · SPIN` : `${v.name}  ${Math.round(dist)}m`);
+      const tw = Math.max(76 * dpr, hudCtx.measureText(label).width + 18 * dpr);
+      hudCtx.fillStyle = v.isRemote ? 'rgba(6, 32, 24, 0.78)' : 'rgba(12, 15, 20, 0.58)';
       hudCtx.beginPath();
-      if (hudCtx.roundRect) hudCtx.roundRect(sx - tw * 0.5, sy - 16 * dpr, tw, 17 * dpr, 8 * dpr);
-      else hudCtx.rect(sx - tw * 0.5, sy - 16 * dpr, tw, 17 * dpr);
+      if (hudCtx.roundRect) hudCtx.roundRect(sx - tw * 0.5, sy - 16 * dpr, tw, 18 * dpr, 9 * dpr);
+      else hudCtx.rect(sx - tw * 0.5, sy - 16 * dpr, tw, 18 * dpr);
       hudCtx.fill();
+      if (v.isRemote) {
+        hudCtx.strokeStyle = 'rgba(52, 211, 153, 0.72)';
+        hudCtx.lineWidth = 1.2 * dpr;
+        hudCtx.stroke();
+      }
       hudCtx.fillStyle = col;
-      hudCtx.fillText(label, sx, sy - 4 * dpr);
+      hudCtx.fillText(label, sx, sy - 3.5 * dpr);
     }
   }
   hudCtx.restore();
@@ -7963,10 +8541,17 @@ function render2DHud(dt, activeCamId) {
   for (const tc of traffic) {
     hudCtx.beginPath(); hudCtx.arc(mx + (tc.wx - midX)*sc, my - (tc.wz - midZ)*sc, 2.0*dpr, 0, Math.PI*2); hudCtx.fill();
   }
-  // Rivals & Pursuit units
+  // Rivals, Online Friends & Pursuit units
   for (const rv of rivals) {
     hudCtx.fillStyle = '#f5b841';
     hudCtx.beginPath(); hudCtx.arc(mx + (rv.wx - midX)*sc, my - (rv.wz - midZ)*sc, 3.6*dpr, 0, Math.PI*2); hudCtx.fill();
+  }
+  for (const rp of remotePlayers) {
+    const rpx = mx + (rp.wx - midX) * sc, rpy = my - (rp.wz - midZ) * sc;
+    hudCtx.fillStyle = '#34d399';
+    hudCtx.strokeStyle = '#ffffff';
+    hudCtx.lineWidth = 1.4 * dpr;
+    hudCtx.beginPath(); hudCtx.arc(rpx, rpy, 4.6 * dpr, 0, Math.PI * 2); hudCtx.fill(); hudCtx.stroke();
   }
   for (const cop of police) {
     hudCtx.fillStyle = (Math.floor(app.time * 10) % 2 === 0) ? '#ff3b4e' : '#3b82f6';
@@ -8057,8 +8642,10 @@ function updateDomHud() {
 
   if (app.mode === 'race') {
     let rank = 1;
-    for (const rv of rivals) if (rv.totalS > player.totalS) rank++;
-    document.getElementById('hudPos').innerHTML = `${rank}<small>/6</small>`;
+    const racers = [...rivals, ...remotePlayers];
+    for (const rv of racers) if (rv.totalS > player.totalS) rank++;
+    const totalRacers = 1 + racers.length;
+    document.getElementById('hudPos').innerHTML = `${rank}<small>/${totalRacers}</small>`;
     document.getElementById('hudLapLabel').innerHTML = `LAP <b id="hudLap">${Math.min(player.lap, 3)}/3</b>`;
   } else if (app.mode === 'pursuit') {
     document.getElementById('hudPos').innerHTML = `H${app.heatLevel}<small>/5</small>`;
@@ -8072,6 +8659,19 @@ function updateDomHud() {
   } else {
     document.getElementById('hudPos').innerHTML = `FREE<small></small>`;
     document.getElementById('hudLapLabel').innerHTML = `LAP <b>${player.lap}</b>`;
+  }
+
+  // Live Multiplayer Room Badge in Race HUD
+  const mpBadge = document.getElementById('hudMpBadge');
+  if (mpBadge) {
+    const rc = mp.getRoomCode();
+    if (rc) {
+      mpBadge.style.display = 'inline-flex';
+      const dot = mp.getStatus() === 'online' ? '🟢' : '🟡';
+      mpBadge.textContent = `${dot} 房间 ${rc} · ${1 + mp.peers.size}人`;
+    } else {
+      mpBadge.style.display = 'none';
+    }
   }
 
   // Combo Bar
@@ -8091,13 +8691,14 @@ function updateDomHud() {
   document.getElementById('telemetryCluster').classList.toggle('cockpit-dim', CAMERA_MODES[app.camIdx].id === 'cockpit');
 }
 
-function startSession() {
+function startSession(opts = {}) {
+  const safeOpts = (opts && typeof opts === 'object' && !(opts instanceof Event)) ? opts : {};
   audio.init();
   app.raceTime = 0; app.lapStartTime = 0; app.bestLap = 0;
   app.score = 0; app.comboPts = 0; app.comboMult = 1; app.comboTimer = 0;
   app.topSpeedKmh = 0; app.nearMissCount = 0; app.takedownCount = 0;
   app.heatLevel = 1; app.escapeProgress = 0; app.driftTimer = 120;
-  setupWorldEntities(false);
+  setupWorldEntities(false, typeof safeOpts.syncedSlot === 'number' ? safeOpts.syncedSlot : -1);
 
   document.getElementById('menuOverlay').classList.add('hidden');
   document.getElementById('pauseModal').classList.remove('visible');
@@ -8109,12 +8710,31 @@ function startSession() {
 
   if (app.mode === 'freeroam') {
     app.screen = 'race';
-    showCallout('🌌 FREE ROAM // 自由极速', '按 C 切换 1ST 驾驶舱 / 3RD 追尾 · 按 P 摄影模式', '#00f5c4');
+    if (!safeOpts.fromRemote) {
+      showCallout(mp.getRoomCode() ? `🌐 在线漫游 · 房间 ${mp.getRoomCode()}` : '🌌 FREE ROAM // 自由极速',
+        mp.getRoomCode() ? `当前房间 ${1 + mp.peers.size} 人在线 · 随时同屏飙车` : '按 C 切换 1ST 驾驶舱 / 3RD 追尾 · 按 P 摄影模式', '#34d399');
+    }
   } else {
     app.screen = 'countdown';
     app.countdownTimer = 3.0; app.countdownLast = 4;
     document.getElementById('countdownOverlay').classList.add('visible');
   }
+  if (mp.getRoomCode()) {
+    mp.tickPublish(performance.now(), {
+      carIdx: app.carIdx, paintIdx: app.paintIdx, neonIdx: app.neonIdx,
+      s: player.s, d: player.d, speed: player.speed, visualYaw: player.visualYaw,
+      driftAngle: player.driftAngle, braking: player.braking, nitroFx: player.nitroFx,
+      backfire: player.backfire, lap: player.lap, totalS: player.totalS,
+      damage: player.damage, sc: app.screen, mode: app.mode, weatherIdx: app.weatherIdx
+    }, true);
+  }
+}
+
+function startOnlineRace() {
+  if (!mp.getRoomCode()) mp.joinRoom(mp.genRoomCode());
+  const order = mp.broadcastStart(app.mode, app.weatherIdx);
+  const slot = order.indexOf(mp.myId);
+  startSession({ syncedSlot: slot >= 0 ? slot : 0 });
 }
 
 function finishSession(outcome) {
@@ -8124,13 +8744,15 @@ function finishSession(outcome) {
   document.getElementById('touchControls').classList.remove('visible');
 
   let rank = 1;
-  for (const rv of rivals) if (rv.totalS > player.totalS) rank++;
+  const racers = [...rivals, ...remotePlayers];
+  for (const rv of racers) if (rv.totalS > player.totalS) rank++;
+  const totalRacers = 1 + racers.length;
 
   let headline = 'SESSION COMPLETE', rankTxt = 'FINISHED', reward = 1800;
   if (outcome === 'race') {
     headline = rank === 1 ? 'VICTORY // 霓虹之王登顶!' : `FINISH // 第 ${rank} 名冲线`;
-    rankTxt = `${rank} / 6`;
-    reward = [5500, 3800, 2600, 1800, 1400, 1000][rank - 1] + Math.round(app.score * 0.08);
+    rankTxt = `${rank} / ${totalRacers}`;
+    reward = ([5500, 3800, 2600, 1800, 1400, 1000][Math.min(rank - 1, 5)] || 1000) + Math.round(app.score * 0.08);
   } else if (outcome === 'pursuit_win') {
     headline = 'ESCAPED // 成功甩脱 NCPD 追缉!';
     rankTxt = `HEAT ${app.heatLevel} 逃脱`;
@@ -8287,6 +8909,7 @@ function refreshMenuUI() {
     row.appendChild(btn);
     uList.appendChild(row);
   });
+  if (typeof refreshMpUI === 'function') refreshMpUI();
 }
 
 // Menu Event Listeners
@@ -8337,6 +8960,98 @@ document.getElementById('btnPhotoSnap').onclick = () => {
   link.click();
 };
 
+// Online Multiplayer Room UI & Invite Link Sharing
+function copyMpInviteLink(btnEl) {
+  const url = mp.getShareUrl();
+  const done = () => {
+    if (btnEl) {
+      const orig = btnEl.textContent;
+      btnEl.textContent = '✅ 已复制链接!';
+      setTimeout(() => { btnEl.textContent = orig; }, 1800);
+    }
+    if (app.screen === 'race') showCallout('📋 已复制联机邀请链接', '直接发给好友微信/浏览器即可进房同场飙车', '#34d399');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+      done();
+    });
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    done();
+  }
+}
+
+function refreshMpUI() {
+  const rc = mp.getRoomCode();
+  const st = mp.getStatus();
+  const statusEl = document.getElementById('mpStatusText');
+  const offBox = document.getElementById('mpOfflineBox');
+  const onBox = document.getElementById('mpOnlineBox');
+  const relayBtn = document.getElementById('btnMpRelay');
+  if (!statusEl || !offBox || !onBox) return;
+
+  if (relayBtn) relayBtn.textContent = mp.getRelayIdx() === 0 ? '主节点' : '备用节点';
+  const nameIn = document.getElementById('mpNameInput');
+  if (nameIn && !nameIn.value) nameIn.value = mp.getNickname();
+
+  statusEl.className = 'mp-status' + (st === 'online' ? ' online' : (st === 'error' ? ' error' : ''));
+  if (!rc) {
+    statusEl.textContent = '未联机 · 创建房间生成链接即可邀好友同屏飙车';
+    offBox.style.display = 'flex';
+    onBox.style.display = 'none';
+  } else {
+    const total = 1 + mp.peers.size;
+    statusEl.textContent = st === 'online'
+      ? `🟢 已联机 · 房间 ${rc} · 当前 ${total} 人在线`
+      : (st === 'connecting' ? `🟡 ${mp.getStatusMsg()}` : `🔴 ${mp.getStatusMsg()}`);
+    offBox.style.display = 'none';
+    onBox.style.display = 'flex';
+    const linkEl = document.getElementById('mpInviteUrl');
+    if (linkEl) linkEl.textContent = mp.getShareUrl();
+    const rosterEl = document.getElementById('mpRoster');
+    if (rosterEl) {
+      let html = `<span class="mp-chip me">● ${mp.getNickname()} (你) · ${CARS[app.carIdx].name}</span>`;
+      for (const [, pr] of mp.peers) {
+        const stTag = (pr.screen === 'race' || pr.screen === 'countdown') ? '赛道中' : '车库待命';
+        html += `<span class="mp-chip">● ${pr.name} · ${CARS[pr.carIdx]?.name || 'HYPERCAR'} · ${stTag}</span>`;
+      }
+      rosterEl.innerHTML = html;
+    }
+  }
+}
+
+document.getElementById('mpNameInput').onchange = e => {
+  const v = e.target.value.trim();
+  if (v) { mp.setNickname(v); save.mpName = v; persistSave(); refreshMpUI(); }
+};
+document.getElementById('btnMpCreate').onclick = () => {
+  const nVal = document.getElementById('mpNameInput').value.trim();
+  if (nVal) { mp.setNickname(nVal); save.mpName = nVal; persistSave(); }
+  mp.joinRoom(mp.genRoomCode());
+  refreshMpUI();
+};
+document.getElementById('btnMpJoin').onclick = () => {
+  const nVal = document.getElementById('mpNameInput').value.trim();
+  if (nVal) { mp.setNickname(nVal); save.mpName = nVal; persistSave(); }
+  const code = document.getElementById('mpRoomInput').value.trim();
+  mp.joinRoom(code || mp.genRoomCode());
+  refreshMpUI();
+};
+document.getElementById('btnMpCopy').onclick = e => copyMpInviteLink(e.currentTarget);
+document.getElementById('btnMpSyncStart').onclick = startOnlineRace;
+document.getElementById('btnMpLeave').onclick = () => { mp.disconnect(); refreshMpUI(); };
+document.getElementById('btnMpRelay').onclick = () => { mp.switchRelay(); refreshMpUI(); };
+document.getElementById('hudMpBadge').onclick = e => copyMpInviteLink(e.currentTarget);
+
 // Responsive Canvas & FBO Resize (Native Retina 2x DPR on Ultra + Hardware MSAA/FXAA for zero pixelation!)
 function handleResize() {
   const maxDpr = app.quality === 'ultra' ? 2.0 : (app.quality === 'high' ? 1.5 : 1.15);
@@ -8354,7 +9069,13 @@ window.addEventListener('resize', handleResize);
 // Boot!
 setupWorldEntities(true);
 refreshMenuUI();
+refreshMpUI();
 handleResize();
+const bootRoom = new URLSearchParams(window.location.search || '').get('room');
+if (bootRoom) {
+  mp.joinRoom(bootRoom);
+  refreshMpUI();
+}
 
 let lastTs = performance.now(), fpsFrames = 0, fpsTimer = 0;
 
@@ -8371,8 +9092,18 @@ function mainLoop(ts) {
     fpsFrames = 0; fpsTimer = 0;
   }
 
-  // Physics Step
+  // Physics Step + Real-Time Online Peer Interpolation & Telemetry Broadcast
   stepSimulation(dtRaw);
+  stepRemoteVehicles(dtRaw);
+  if (mp.getRoomCode()) {
+    mp.tickPublish(performance.now(), {
+      carIdx: app.carIdx, paintIdx: app.paintIdx, neonIdx: app.neonIdx,
+      s: player.s, d: player.d, speed: player.speed, visualYaw: player.visualYaw,
+      driftAngle: player.driftAngle, braking: player.braking, nitroFx: player.nitroFx,
+      backfire: player.backfire, lap: player.lap, totalS: player.totalS,
+      damage: player.damage, sc: app.screen, mode: app.mode, weatherIdx: app.weatherIdx
+    });
+  }
 
   // Camera & Particle Packing
   const activeCamId = updateCamera(dtRaw);
@@ -8417,11 +9148,12 @@ function mainLoop(ts) {
 
 // Expose debug hook for automated QA verification
 window.__NEON_APEX__ = {
-  app, player, track, audio, dynFx,
+  app, player, track, audio, mp, dynFx,
   getAllVehicles: () => allVehicles,
   getRivals: () => rivals,
+  getRemotePlayers: () => remotePlayers,
   getTraffic: () => traffic,
-  startSession, cycleCamera, cycleWeather, togglePhotoMode, triggerCyberSkill,
+  startSession, startOnlineRace, cycleCamera, cycleWeather, togglePhotoMode, triggerCyberSkill,
   resetPlayerToTrack, syncVehiclePose, spawnCrashExplosion, tmpFrame
 };
 
