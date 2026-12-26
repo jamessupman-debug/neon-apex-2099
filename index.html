@@ -354,31 +354,68 @@
   /* Mobile / Touch Controls (Frosted Smoked-Glass Ergonomic Pads) */
   #touchControls {
     position: fixed; inset: 0; z-index: 9; pointer-events: none; display: none;
+    touch-action: none;
   }
   #touchControls.visible { display: block; }
   .touch-pad {
-    position: absolute; bottom: 20px; display: flex; gap: 10px; pointer-events: auto;
+    position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); display: flex; gap: 10px; pointer-events: auto;
   }
-  .touch-left { left: 16px; }
-  .touch-right { right: 16px; flex-direction: column; align-items: flex-end; }
+  .touch-left { left: 14px; }
+  .touch-right { right: 14px; flex-direction: column; align-items: flex-end; }
   .touch-btn {
-    width: 64px; height: 56px; border-radius: 14px;
+    width: 66px; height: 56px; border-radius: 14px;
     border: 1px solid rgba(255, 255, 255, 0.24);
-    background: rgba(14, 18, 26, 0.56);
+    background: rgba(14, 18, 26, 0.62);
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     color: #f4f7fb; font-weight: 700; font-size: 13px;
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     transition: background 0.1s ease, transform 0.08s ease;
+    touch-action: none;
   }
-  .touch-btn:active { background: rgba(255, 255, 255, 0.24); transform: scale(0.95); }
+  .touch-btn:active { background: rgba(255, 255, 255, 0.28); transform: scale(0.95); }
+
+  /* Sticky Bottom Launch Bar for Mobile Portrait / Compact Screens */
+  #mobileLaunchBar {
+    display: none; flex-direction: column; gap: 6px; flex-shrink: 0;
+    padding-top: 8px;
+  }
+  .mobile-scroll-hint {
+    text-align: center; font-size: 11px; color: rgba(226, 232, 240, 0.72);
+    letter-spacing: 0.06em;
+  }
 
   @media (max-width: 900px) {
-    .menu-body { flex-direction: column; align-items: stretch; overflow-y: auto; pointer-events: auto; }
+    #menuOverlay {
+      height: 100dvh;
+      padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+      gap: 6px;
+    }
+    .brand-sub { display: none; }
+    .brand-h1 { font-size: 24px; }
+    .menu-header { align-items: center; gap: 8px; }
+    .menu-top-right { gap: 6px; }
+    .menu-top-right .btn-cyber, .credits-pill { padding: 6px 10px; font-size: 11px; }
+    .menu-body {
+      flex-direction: column; align-items: stretch; overflow-y: auto;
+      -webkit-overflow-scrolling: touch; touch-action: pan-y;
+      pointer-events: auto; gap: 10px; margin: 4px 0; padding-bottom: 6px;
+    }
     .menu-col { width: 100%; max-height: none; overflow: visible; }
-    #minimapSpacer { width: 114px; height: 114px; }
-    .telemetry-cluster { min-width: 212px; padding: 9px 12px; }
-    .speed-num { font-size: 36px; }
+    #btnLaunch { display: none; }
+    .menu-footer { display: none; }
+    #mobileLaunchBar { display: flex; }
+    #mobileLaunchBar .btn-launch { padding: 14px 20px; font-size: 15px; }
+
+    #raceHud {
+      padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+    }
+    .hud-bottom { padding-bottom: 136px; }
+    #minimapSpacer { width: 96px; height: 96px; }
+    .telemetry-cluster { min-width: 178px; padding: 8px 11px; gap: 6px; }
+    .speed-num { font-size: 32px; }
+    .gear-box { width: 34px; height: 34px; font-size: 19px; }
+    .cam-pill { font-size: 10px; padding: 4px 8px; }
   }
 </style>
 </head>
@@ -515,6 +552,11 @@
       <span><span class="kbd">T</span>切换天气</span>
     </div>
     <div class="mono" style="color:#5c7a99;">支持键盘 / Xbox &amp; PS 手柄 / 手机触控</div>
+  </div>
+
+  <div id="mobileLaunchBar">
+    <div class="mobile-scroll-hint">↓ 下滑可选超跑车型 / 车漆涂装 / 性能改装</div>
+    <button class="btn-launch" id="btnLaunchMobile">启动引擎 · 开始赛车</button>
   </div>
 </div>
 
@@ -658,12 +700,12 @@
   </div>
   <div class="touch-pad touch-right">
     <div style="display:flex;gap:8px;">
-      <div class="touch-btn" id="tcSkill" style="border-color:#ffd166;color:#ffd166;">技能</div>
-      <div class="touch-btn" id="tcNitro" style="border-color:#00f5ff;color:#00f5ff;">氮气</div>
+      <div class="touch-btn" id="tcSkill" style="border-color:rgba(245,193,86,0.55);color:#f5c156;">技能</div>
+      <div class="touch-btn" id="tcNitro" style="border-color:rgba(125,211,252,0.55);color:#bae6fd;">氮气</div>
     </div>
     <div style="display:flex;gap:8px;">
-      <div class="touch-btn" id="tcDrift" style="border-color:#ff2e63;color:#ff2e63;">漂移</div>
-      <div class="touch-btn" id="tcGas" style="background:rgba(0,229,255,0.28);width:76px;">油门</div>
+      <div class="touch-btn" id="tcDrift" style="border-color:rgba(255,255,255,0.34);color:#f1f5f9;">漂移</div>
+      <div class="touch-btn" id="tcGas" style="background:rgba(230,42,57,0.55);border-color:rgba(255,140,150,0.65);width:80px;color:#fff;">油门</div>
     </div>
   </div>
 </div>
@@ -7649,16 +7691,17 @@ function updateCamera(dt) {
     app.camPos = [eyeX, eyeY, eyeZ];
     app.camTarget = [eyeX + lx * 40, eyeY + ly * 40, eyeZ + lz * 40];
     app.camUp = [player.ux + carRx * (-(player.roll + (player.crashRoll || 0)) * 0.5), player.uy, player.uz + carRz * (-(player.roll + (player.crashRoll || 0)) * 0.5)];
-    app.camFov = lerp(app.camFov, (isHood ? 72 : 68) + speedN * 14 + player.nitroFx * 12, clamp(dt * 7, 0, 1));
+    app.camFov = lerp(app.camFov, (isHood ? 72 : 68) + (window.innerHeight > window.innerWidth ? 10 : 0) + speedN * 14 + player.nitroFx * 12, clamp(dt * 7, 0, 1));
     return ctrl.lookBack ? 'hood' : modeId;
   }
 
-  // THIRD-PERSON CINEMATIC CHASE CAMERA (Aligned to Forza Horizon 6 Reference Photos: car rear in lower third, road & mountains in upper two-thirds!)
+  // THIRD-PERSON CINEMATIC CHASE CAMERA (Aligned to Forza Horizon 6 Reference Photos; auto-adapts for portrait phones!)
   const isCine = (modeId === 'cinematic');
+  const isPortrait = window.innerHeight > window.innerWidth;
   const lookSign = ctrl.lookBack ? -1 : 1;
   app.camYawLag = lerp(app.camYawLag, player.driftAngle * 0.48 + player.steerInput * 0.10, clamp(dt * 4.5, 0, 1));
-  const dist = (isCine ? 6.6 : 5.65) + speedN * 0.65 + player.nitroFx * 0.50;
-  const height = (isCine ? 1.66 : 1.56) - player.nitroFx * 0.06;
+  const dist = (isCine ? 6.6 : 5.65) + (isPortrait ? 2.15 : 0) + speedN * 0.65 + player.nitroFx * 0.50;
+  const height = (isCine ? 1.66 : 1.56) + (isPortrait ? 0.42 : 0) - player.nitroFx * 0.06;
   const sideSwing = -app.camYawLag * (isCine ? 2.4 : 1.55);
 
   const desX = player.wx - player.fx * dist * lookSign + player.rx * sideSwing + player.ux * height + shakeX;
@@ -7671,11 +7714,11 @@ function updateCamera(dt) {
   app.camPos[2] = lerp(app.camPos[2], desZ, smooth);
 
   const tgtFwd = 26 * lookSign;
-  app.camTarget[0] = player.wx + player.fx * tgtFwd + player.ux * 1.38;
-  app.camTarget[1] = player.wy + player.fy * tgtFwd + player.uy * 1.38;
-  app.camTarget[2] = player.wz + player.fz * tgtFwd + player.uz * 1.38;
+  app.camTarget[0] = player.wx + player.fx * tgtFwd + player.ux * (isPortrait ? 1.05 : 1.38);
+  app.camTarget[1] = player.wy + player.fy * tgtFwd + player.uy * (isPortrait ? 1.05 : 1.38);
+  app.camTarget[2] = player.wz + player.fz * tgtFwd + player.uz * (isPortrait ? 1.05 : 1.38);
   app.camUp = [player.ux * 0.40, 0.60 + player.uy * 0.40, player.uz * 0.40];
-  app.camFov = lerp(app.camFov, (isCine ? 62 : 54) + speedN * 14 + player.nitroFx * 7, clamp(dt * 7, 0, 1));
+  app.camFov = lerp(app.camFov, (isCine ? 62 : 54) + (isPortrait ? 14 : 0) + speedN * 14 + player.nitroFx * 7, clamp(dt * 7, 0, 1));
   return modeId;
 }
 
@@ -7872,9 +7915,11 @@ function render2DHud(dt, activeCamId) {
   }
   hudCtx.restore();
 
-  // 4. FORZA / GT7 SMOKED-GLASS GPS TRACK MINIMAP (Bottom-Left)
-  const mapSz = (w < 900 * dpr ? 106 : 148) * dpr;
-  const mx = 22 * dpr + mapSz * 0.5, my = h - 50 * dpr - mapSz * 0.5;
+  // 4. FORZA / GT7 SMOKED-GLASS GPS TRACK MINIMAP (Bottom-Left — lifted above touch controls on mobile!)
+  const isCompact = window.innerWidth <= 900;
+  const mapSz = (isCompact ? 92 : 148) * dpr;
+  const mx = (isCompact ? 14 : 22) * dpr + mapSz * 0.5;
+  const my = h - (isCompact ? 182 : 50) * dpr - mapSz * 0.5;
   const b = track.bounds;
   const spanX = b.maxX - b.minX, spanZ = b.maxZ - b.minZ;
   const sc = (mapSz * 0.78) / Math.max(spanX, spanZ);
@@ -8262,6 +8307,8 @@ document.querySelectorAll('#qualityRow button').forEach(el => {
 document.querySelectorAll('#gearRow button').forEach(el => { el.onclick = () => { app.manualGear = (el.dataset.gear === 'manual'); refreshMenuUI(); }; });
 
 document.getElementById('btnLaunch').onclick = startSession;
+const btnLaunchMob = document.getElementById('btnLaunchMobile');
+if (btnLaunchMob) btnLaunchMob.onclick = startSession;
 document.getElementById('btnMenuAudio').onclick = toggleAudio;
 document.getElementById('btnMenuOrbit').onclick = () => {
   app.menuAutoCruise = !app.menuAutoCruise;
